@@ -123,6 +123,11 @@ Desktop app that creates a demo schema in a PostgreSQL database.
     - The Dutch templates are unchanged: the same data for the same seed and size.
 - **Drop existing schema** (asks for confirmation; `public` is never dropped).
 - **Foreign keys / Indexes / Example views**: on or off.
+- **`employee_code`**: every `employees` table (HR, Nibble and the templates built on it, Nibble
+  mini) has an HR code in the format `AAA-NNNN-A-NN` (three capital letters, four digits, a
+  letter, two digits), e.g. `ADY-0977-C-90`: generated, unique (a CHECK on the format and a
+  UNIQUE constraint), not derived from the employee's data, and the same for the same employee
+  in every run. Nibble also keeps its `employee_number` (`E00001`).
 - **Insert demo data**: yes or no. Size can be Small (100), Medium (1,000), Large (10,000) or Custom (up to 10,000,000). The number of rows per template and size: see "Sizes and row counts".
 - **Seed**: leave empty for random data. Enter a number to get the same data every time.
 - **Preview SQL**: shows the DDL before you run anything.

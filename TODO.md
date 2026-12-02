@@ -1,13 +1,26 @@
 # TODO – pgdemo
 
-Status of 2026-11-26. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
+Status of 2026-12-01. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
 
 ## Open
 
 None.
 
 **Next release: pgdemo 1.0.5** (`build/VERSION` is 1.0.5, work started 2026-11-26;
-1.0.4 is released in `releases/pgdemo/1.0.4/`). In it so far: nothing yet.
+1.0.4 is released in `releases/pgdemo/1.0.4/`). In it so far:
+- **`employee_code` in every employees table** (built 2026-12-01; Robert's request): HR,
+  Nibble (and so Nibble secure, history, enterprise and their BE / DE / UK versions) and Nibble
+  mini; 15 templates. An HR code in the format AAA-NNNN-A-NN (e.g. `ADY-0977-C-90`), generated
+  (not derived from the employee's data), unique: `EmployeeCode(i)` in `gen.go`, an affine map
+  that is a bijection on the 26^4 × 10^6 codes; column `char(13) NOT NULL UNIQUE` with a CHECK
+  on the format; in Nibble after `employee_number`, in HR and Nibble mini after `id`. No local
+  column name in the country versions; `his_employees` unchanged. Computed, not drawn, so all
+  other data stays the same for the same seed.
+  Tested in the sandbox: all 19 templates give the same data as before apart from the new
+  column (1,448 table/size comparisons); 2.5 million codes in the format and all different
+  (the largest demo has 2 million employees); the column in all 15 templates, matching the
+  DDL; all earlier tests; Windows and macOS compile.
+  To check by Robert: `go build`, create HR or Nibble and look at `employee_code`.
 
 **Released: pgdemo 1.0.4** (frozen 2026-11-26, `releases/pgdemo/1.0.4/`, see
 `RELEASE-1.0.4.md`). Packages built by Robert on 2026-11-26 and in the release folder with

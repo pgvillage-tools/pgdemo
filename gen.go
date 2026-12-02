@@ -63,6 +63,28 @@ func (g *Gen) Phone() string {
 	return fmt.Sprintf("06-%08d", g.r.IntN(100000000))
 }
 
+// EmployeeCode is the HR code of employee i (1-based) in the format
+// AAA-NNNN-A-NN (A a capital letter, N a digit), e.g. "KTR-4821-B-07". It is
+// computed, not drawn, so it does not change the other data of a seed. An affine
+// map with a multiplier coprime to the number of codes (26^4 x 10^6; the
+// multiplier is not divisible by 2, 5 or 13) is a bijection, so different
+// employees get different codes.
+func EmployeeCode(i int) string {
+	const space = 26 * 26 * 26 * 26 * 1_000_000
+	x := (uint64(i)*2654435761 + 104729) % space
+	letter := func(v uint64) byte { return byte('A' + v%26) }
+	d2 := x % 100
+	x /= 100
+	l4 := letter(x)
+	x /= 26
+	d4 := x % 10000
+	x /= 10000
+	return fmt.Sprintf("%c%c%c-%04d-%c-%02d", letter(x/(26*26)), letter(x/26), letter(x), d4, l4, d2)
+}
+
+// employeeCodeDDL is the column definition used in every employees table.
+const employeeCodeDDL = `employee_code   char(13) NOT NULL UNIQUE CHECK (employee_code ~ '^[A-Z]{3}-[0-9]{4}-[A-Z]-[0-9]{2}$')`
+
 // Email builds a unique address; id keeps it unique within a table.
 func Email(first, last string, id int, domain string) string {
 	clean := func(s string) string {

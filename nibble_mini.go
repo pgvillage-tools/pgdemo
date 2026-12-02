@@ -80,6 +80,7 @@ func nibbleMini() *Template {
 			{
 				Name: "employees", HasID: true,
 				DDL: idCol + `,
+    ` + employeeCodeDDL + `,
     first_name    text NOT NULL,
     last_name     text NOT NULL,
     email         text NOT NULL UNIQUE,
@@ -90,7 +91,7 @@ func nibbleMini() *Template {
 				FKs: []string{fk("employees", "department_id", "departments"), fk("employees", "manager_id", "employees"),
 					fk("employees", "address_id", "addresses")},
 				Indexes: []string{idx("employees", "department_id"), idx("employees", "manager_id"), idx("employees", "address_id")},
-				Cols:    []string{"id", "first_name", "last_name", "email", "department_id", "manager_id", "address_id"},
+				Cols:    []string{"id", "employee_code", "first_name", "last_name", "email", "department_id", "manager_id", "address_id"},
 				Rows:    nEmp,
 				Row: func(g *Gen, k int) []any {
 					f, l := g.FirstName(), g.LastName()
@@ -98,7 +99,7 @@ func nibbleMini() *Template {
 					if k > 1 {
 						manager = g.Int(1, min(k-1, 10)) // the first ten lead the others
 					}
-					return []any{k, f, l, Email(f, l, k, "nibble.example"), g.Int(1, nDept(g.N)), manager,
+					return []any{k, EmployeeCode(k), f, l, Email(f, l, k, "nibble.example"), g.Int(1, nDept(g.N)), manager,
 						firstEmployeeAddr(g.N) + k - 1}
 				},
 			},

@@ -263,6 +263,7 @@ func hr() *Template {
 			{
 				Name: "employees", HasID: true,
 				DDL: idCol + `,
+    ` + employeeCodeDDL + `,
     first_name    text NOT NULL,
     last_name     text NOT NULL,
     email         text NOT NULL UNIQUE,
@@ -276,8 +277,9 @@ func hr() *Template {
 					fk("employees", "manager_id", "employees"),
 				},
 				Indexes: []string{idx("employees", "department_id"), idx("employees", "manager_id")},
-				Cols:    []string{"id", "first_name", "last_name", "email", "hire_date", "job_title", "salary", "department_id", "manager_id"},
-				Rows:    nEmp,
+				Cols: []string{"id", "employee_code", "first_name", "last_name", "email", "hire_date", "job_title", "salary",
+					"department_id", "manager_id"},
+				Rows: nEmp,
 				Row: func(g *Gen, k int) []any {
 					f, l := g.FirstName(), g.LastName()
 					var manager any // first employees are department heads without a manager
@@ -288,7 +290,7 @@ func hr() *Template {
 					} else {
 						manager = g.Int(1, min(k-1, max(nDept(g.N), g.N/10)))
 					}
-					return []any{k, f, l, Email(f, l, k, "company.example"), g.Date(2005, 2025),
+					return []any{k, EmployeeCode(k), f, l, Email(f, l, k, "company.example"), g.Date(2005, 2025),
 						title, g.Money(2800, 9500), dept, manager}
 				},
 			},

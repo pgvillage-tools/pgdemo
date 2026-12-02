@@ -300,6 +300,7 @@ func nibble() *Template {
 				Name: "employees", HasID: true,
 				DDL: idCol + `,
     employee_number text NOT NULL UNIQUE,
+    ` + employeeCodeDDL + `,
     first_name      text NOT NULL,
     last_name       text NOT NULL,
     email           text NOT NULL UNIQUE,
@@ -320,7 +321,7 @@ func nibble() *Template {
 				},
 				Indexes: []string{idx("employees", "department_id"), idx("employees", "manager_id"),
 					idx("employees", "mentor_id"), idx("employees", "address_id")},
-				Cols: []string{"id", "employee_number", "first_name", "last_name", "email", "hire_date", "job_title",
+				Cols: []string{"id", "employee_number", "employee_code", "first_name", "last_name", "email", "hire_date", "job_title",
 					"salary", "department_id", "manager_id", "mentor_id", "address_id"},
 				Rows: nEmp,
 				Row: func(g *Gen, k int) []any {
@@ -343,7 +344,7 @@ func nibble() *Template {
 						mentor = nil
 					}
 					addr := optInt(g, 0.8, func() int { return g.Int(1, nAddr(g.N)) })
-					return []any{k, fmt.Sprintf("E%05d", k), f, l, Email(f, l, k, "nibble.example"), g.Date(2005, 2025),
+					return []any{k, fmt.Sprintf("E%05d", k), EmployeeCode(k), f, l, Email(f, l, k, "nibble.example"), g.Date(2005, 2025),
 						title, g.Money(2800, 9500), dept, manager, mentor, addr}
 				},
 			},
