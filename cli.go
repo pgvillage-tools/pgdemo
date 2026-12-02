@@ -116,7 +116,7 @@ Example:
 // cliBackend is the database work of create; tests replace it (see cli_pg.go).
 type cliBackend struct {
 	test func(ctx context.Context, c ConnSettings) (string, error)
-	run  func(ctx context.Context, o Options, r Reporter) error
+	run  func(ctx context.Context, o Options, r RunReporter) error
 }
 
 // templateKey is the command-line name of a template: "Nibble secure history DE"
@@ -287,7 +287,7 @@ func cliRun(o Options, out io.Writer) int {
 	}
 
 	start := time.Now()
-	err = cliDB.run(ctx, o, Reporter{
+	err = cliDB.run(ctx, o, RunReporter{
 		Progress: func(float64, string) {},
 		Log:      func(msg string) { say(out, "%s", msg) },
 	})

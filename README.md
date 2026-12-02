@@ -127,7 +127,9 @@ Desktop app that creates a demo schema in a PostgreSQL database.
   mini) has an HR code in the format `AAA-NNNN-A-NN` (three capital letters, four digits, a
   letter, two digits), e.g. `ADY-0977-C-90`: generated, unique (a CHECK on the format and a
   UNIQUE constraint), not derived from the employee's data, and the same for the same employee
-  in every run. Nibble also keeps its `employee_number` (`E00001`).
+  in every run. Nibble also keeps its `employee_number` (`E00001`). In Nibble secure history,
+  `his_employees` has the same code as the current employee (there not UNIQUE: one row per
+  earlier version).
 - **Insert demo data**: yes or no. Size can be Small (100), Medium (1,000), Large (10,000) or Custom (up to 10,000,000). The number of rows per template and size: see "Sizes and row counts".
 - **Seed**: leave empty for random data. Enter a number to get the same data every time.
 - **Preview SQL**: shows the DDL before you run anything.
@@ -246,6 +248,25 @@ To build a standalone app:
 go install fyne.io/tools/cmd/fyne@latest
 fyne package --name "PG Demo"   # creates PG Demo.app
 ```
+
+## Tests
+
+The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers (in `go.mod`).
+80 specs; they need no database and run in about a second:
+
+```bash
+go test ./...          # all specs
+ginkgo -v              # the same, with one line per spec (go install github.com/onsi/ginkgo/v2/ginkgo@latest)
+```
+
+| File | Specs |
+|---|---|
+| `pgdemo_suite_test.go` | the suite: hooks Ginkgo into `go test` |
+| `generators_test.go` | `EmployeeCode` (format, the same per employee, unique), BSN (11-check, unique), IBAN for NL / BE / DE / UK (mod-97, prefix, length) |
+| `templates_test.go` | 19 templates with unique command-line names; lookup by name; every table's DDL columns match its values; `employee_code` in every employees table; the row counts of "Sizes and row counts" at Medium; country versions with the same counts; the same data for the same seed |
+| `cli_test.go` | the command line with a fake database: window or command line, `templates`, `--size`, wrong arguments (exit code 2), `--preview` (also the PostGIS note), options and password passed on, output without the password, PGHOST etc., the password file (missing, not private, no line), connection error, existing schema, failure, interrupt, missing PostGIS |
+| `postgis_test.go` | PostGIS municipality at sizes 100 and 1,000: valid geometry inside the municipality, every address in its building, every building in its parcel and district, a GiST index per geometry column; the PostGIS check with a fake transaction (installed in another schema, available but not installed, not on the server, too old, no extension needed) |
+| `mini_test.go` | Nibble mini: 11 tables, every foreign key value exists, ~20% of the orders to another customer's address, shipments and invoices to the right address, `created_by` without a foreign key |
 
 ## Files
 

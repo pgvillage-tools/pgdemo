@@ -182,6 +182,7 @@ func nibbleSecureHistory() *Template {
 			DDL: idCol + `,
     employee_id     integer NOT NULL,
     employee_number text NOT NULL,
+    employee_code   char(13) NOT NULL CHECK (employee_code ~ '^[A-Z]{3}-[0-9]{4}-[A-Z]-[0-9]{2}$'),
     bsn             char(9) NOT NULL CHECK (bsn ~ '^[0-9]{9}$'),
     last_name       text NOT NULL,
     email           text NOT NULL,
@@ -193,7 +194,7 @@ func nibbleSecureHistory() *Template {
     changed_by      integer,
     ` + period,
 			Indexes: []string{idx("his_employees", "employee_id"), idx("his_employees", "bsn")},
-			Cols: []string{"id", "employee_id", "employee_number", "bsn", "last_name", "email", "job_title", "salary",
+			Cols: []string{"id", "employee_id", "employee_number", "employee_code", "bsn", "last_name", "email", "job_title", "salary",
 				"department_id", "address_id", "iban", "changed_by", "version_no", "valid_from", "valid_to", "change_reason"},
 			Rows: hist(nEmp),
 			Row: func(g *Gen, k int) []any {
@@ -202,7 +203,8 @@ func nibbleSecureHistory() *Template {
 				f, l := g.FirstName(), g.LastName()
 				// older versions earn less: about 6% per version back
 				salary := g.Money(2800, 9500) * (1 - 0.06*float64(histCount(p)-v+1))
-				return []any{k, p, fmt.Sprintf("E%05d", p), g.NatID(nContact(g.N) + p), l,
+				// the same employee number and HR code as the current employee
+				return []any{k, p, fmt.Sprintf("E%05d", p), EmployeeCode(p), g.NatID(nContact(g.N) + p), l,
 					Email(f, l, k, "nibble.example"), g.Pick(jobTitles), round2(salary),
 					g.Int(1, nDept(g.N)), histOpt(g, 0.8, func() int { return g.Int(1, nAddr(g.N)) }), g.IBAN(),
 					histOpt(g, 0.9, func() int { return g.Int(1, nEmp(g.N)) }),

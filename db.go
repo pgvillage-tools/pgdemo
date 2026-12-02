@@ -57,8 +57,10 @@ type Options struct {
 	Seed         uint64 // same seed = same data
 }
 
-// Reporter lets Run talk to the GUI without knowing about Fyne.
-type Reporter struct {
+// RunReporter lets Run talk to the GUI (or the command line) without knowing
+// about Fyne. Not called Reporter: the Ginkgo tests dot-import ginkgo, which
+// still exports a deprecated type of that name.
+type RunReporter struct {
 	Progress func(frac float64, status string) // frequent, for the progress bar
 	Log      func(msg string)                  // important steps only
 }
@@ -190,7 +192,7 @@ func firstLine(s string) string {
 
 // Run creates the demo schema. Everything happens in one transaction:
 // on an error or cancel nothing is left behind.
-func Run(ctx context.Context, o Options, r Reporter) error {
+func Run(ctx context.Context, o Options, r RunReporter) error {
 	start := time.Now()
 	creates := o.createStatements()
 	post := o.postStatements()
@@ -358,7 +360,7 @@ func extensionLabel(ext string) string {
 // the database, and puts their schemas on the search path of this transaction,
 // so their types and functions (geometry, ST_Contains) are found wherever the
 // administrator installed them. Everything pgdemo creates is schema-qualified.
-func checkExtensions(ctx context.Context, t pgx.Tx, o Options, r Reporter) error {
+func checkExtensions(ctx context.Context, t pgx.Tx, o Options, r RunReporter) error {
 	var schemas []string
 	for _, ext := range o.Template.Extensions {
 		var schema, version string

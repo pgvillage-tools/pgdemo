@@ -462,7 +462,7 @@ func (u *appUI) start(o Options) {
 	ctx, cancel := context.WithCancel(context.Background())
 	u.cancel = cancel
 
-	rep := Reporter{
+	rep := RunReporter{
 		Progress: func(frac float64, status string) {
 			fyne.Do(func() {
 				u.progress.SetValue(frac)

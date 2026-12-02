@@ -1,6 +1,6 @@
 # TODO – pgdemo
 
-Status of 2026-12-01. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
+Status of 2026-12-02. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
 
 ## Open
 
@@ -14,13 +14,50 @@ None.
   (not derived from the employee's data), unique: `EmployeeCode(i)` in `gen.go`, an affine map
   that is a bijection on the 26^4 × 10^6 codes; column `char(13) NOT NULL UNIQUE` with a CHECK
   on the format; in Nibble after `employee_number`, in HR and Nibble mini after `id`. No local
-  column name in the country versions; `his_employees` unchanged. Computed, not drawn, so all
-  other data stays the same for the same seed.
+  column name in the country versions. Computed, not drawn, so all other data stays the same
+  for the same seed. Also in `his_employees` (Nibble secure history, 2026-12-02, Robert's
+  choice): the same code as the current employee, after `employee_number`; `NOT NULL` with the
+  format CHECK, not UNIQUE (one row per earlier version); tested in the sandbox (the code,
+  number and BSN of every history row match its employee, in NL / BE / DE / UK).
+- **Tests with Ginkgo** (2026-12-02; Robert wants Ginkgo in all his Go projects, starting small
+  in pgdemo): `pgdemo_suite_test.go`, `generators_test.go` (EmployeeCode, BSN 11-check, IBAN NL /
+  BE / DE / UK), `templates_test.go` (19 templates and their names, DDL vs values, employee_code,
+  row counts at Medium, country versions, same seed same data); 26 specs, no database. Ginkgo
+  v2.35.0 and Gomega v1.44.0 added by Robert with `go get`. README section "Tests".
+  Checked in the sandbox against a stand-in with the same API (the real packages cannot be
+  downloaded there): all 26 specs pass, and a wrong expectation is reported as a failure.
+  First run by Robert: build error "Reporter already declared through dot-import of package
+  ginkgo": the real Ginkgo v2 still exports a deprecated type `Reporter`. Fixed (Robert's choice,
+  option 1): pgdemo's own type renamed to `RunReporter` (`db.go`, `cli.go`, `ui.go`; no change in
+  behaviour); the stand-in now has that type too.
+  Second run by Robert: the suite started, but timed out after 10 minutes in "never gives two
+  employees the same code": Gomega's HaveKey walks all keys of the map on every call, so
+  200,000 checks in a loop take minutes (the stand-in looked the key up directly). Fixed: the
+  uniqueness specs fill the set and check its size once (HaveLen); the stand-in's HaveKey now
+  walks the keys like the real one. The ginkgo command was not found: add $(go env GOPATH)/bin
+  to PATH. The linker warning "ignoring duplicate libraries: '-lobjc'" is harmless.
+  Tested by Robert 2026-12-02 on the Mac with the real Ginkgo v2.35.0 (`ginkgo -v`): 26 of 26
+  specs passed in 0.127 s ("Test Suite Passed").
+  Lesson for the other projects: no HaveKey (or ContainElement) on a large collection inside a
+  loop; build the set and check its size, or use a plain map lookup.
+  More specs (2026-12-02, Robert's choice "start 3"): `cli_test.go` (the command line with a fake
+  database: arguments, exit codes, preview, .pgpass, connection, existing schema, interrupt,
+  missing PostGIS), `postgis_test.go` (geometry valid and inside the municipality, address in
+  building in parcel and district, GiST indexes, the PostGIS check with a fake transaction that
+  embeds pgx.Tx), `mini_test.go` (foreign key values, the 80/20 split, shipment and invoice
+  addresses, created_by). 80 specs in all. Checked in the sandbox against the stand-in (now with
+  ContainSubstring, BeEmpty, HaveOccurred, Succeed, BeNumerically, DeferCleanup, GinkgoT):
+  80 of 80 pass, wrong expectations are reported. Tested by Robert 2026-12-02 with the real
+  Ginkgo (`ginkgo -v`): "Test Suite Passed" (1 suite, 3.0 s).
+  For the other projects: a type or function in package main with the same name as a Ginkgo or
+  Gomega export clashes with the dot imports (e.g. Reporter, Label, Entry, Report).
   Tested in the sandbox: all 19 templates give the same data as before apart from the new
   column (1,448 table/size comparisons); 2.5 million codes in the format and all different
   (the largest demo has 2 million employees); the column in all 15 templates, matching the
   DDL; all earlier tests; Windows and macOS compile.
-  To check by Robert: `go build`, create HR or Nibble and look at `employee_code`.
+  Tested by Robert 2026-12-02: the column is present and looks good; a nice column for a demo
+  of Type4Type masking in pgTestBuilder (letters stay letters, digits digits, the hyphens stay,
+  so the masked code still fits the format CHECK).
 
 **Released: pgdemo 1.0.4** (frozen 2026-11-26, `releases/pgdemo/1.0.4/`, see
 `RELEASE-1.0.4.md`). Packages built by Robert on 2026-11-26 and in the release folder with
@@ -29,8 +66,9 @@ attributes; Info.plist and FIRST_START.txt say 1.0.4 and FIRST_START.txt lists N
 PostGIS municipality; the README in the packages has both templates and "Sizes and row counts";
 all three programs contain the two templates, the PostGIS check, the About window and the
 version 1.0.4 as a value of their own.
-**Still to check on a database (known points of 1.0.4):** PostGIS municipality on the new
-server with PostGIS 3.4; Nibble mini with "Parent only" in pgTestBuilder. Contents of 1.0.4:
+**Still to check on a database (known points of 1.0.4):** Nibble mini with "Parent only" in
+pgTestBuilder (the schema itself was created fine on 2026-12-02). (PostGIS municipality: created by Robert on the new PostGIS server on 2026-12-02,
+worked fine.) Contents of 1.0.4:
 - **README: "Sizes and row counts"** (2026-11-20): total rows per template for Small, Medium,
   Large, 100,000, 1,000,000 and 10,000,000, and the rows per unit of size; the counts depend only
   on template and size, not on the seed; country versions the same as the Dutch templates.
@@ -52,8 +90,9 @@ server with PostGIS 3.4; Nibble mini with "Parent only" in pgTestBuilder. Conten
   the containments, foreign key values, unique parcel numbers / plates / BSN, readings in range,
   the extension check (installed, other schema, available but not installed, not on the
   server, too old), CLI exit code 2 and the preview; the other templates unchanged.
-  Still to check by Robert on the new server with PostGIS 3.4: `go build`, create the
-  template (window and command line), the views, and once without PostGIS (the message).
+  Tested by Robert 2026-12-02: a PostGIS municipality schema created on the new PostGIS
+  server, worked fine. Optional, when convenient: the three views, and once on a database
+  without PostGIS (the message, exit code 2 on the command line).
 - **New template "Nibble mini"** (built 2026-11-26, `nibble_mini.go`; agreed design): a smaller
   Nibble (11 tables) for testing the table class "Parent only" in pgTestBuilder (1.4.1).
   `addresses` is a customer's address book (`customer_id`) that orders (delivery address),
@@ -67,8 +106,10 @@ server with PostGIS 3.4; Nibble mini with "Parent only" in pgTestBuilder. Conten
   Tested in the sandbox: every foreign key value exists, unique columns, the share of orders to
   another customer's address (~19% at Medium), shipments and invoices to the right address,
   no foreign key on `created_by`; the other templates unchanged.
-  To check by Robert: `go build`, create it, then in pgTestBuilder customers driving with
-  addresses on Follow and on Parent only.
+  Created by Robert 2026-12-02 on 192.168.178.142 (PostgreSQL 18.6), schema nibmini, Medium:
+  11 tables, all foreign keys and indexes made, 20,770 rows (as in the README; 2,156 addresses,
+  3,000 orders, 9,000 order lines, 2,250 shipments, 2,700 invoices), 1.5 s.
+  Still to do: in pgTestBuilder customers driving with addresses on Follow and on Parent only.
 - **About window** (built 2026-11-26; as in QNibbler and pgTestBuilder): menu Help → About pgdemo
   (macOS menu bar; a menu row on Windows and Linux). Icon, "pgdemo <version>", "Nibble-IT – demo
   schemas with generated data for PostgreSQL", the Nibbler animation
@@ -129,6 +170,10 @@ line and the version 1.0.3 as a value of their own. Contents of 1.0.3:
   is a user (DBA rights to create one, or load into an existing schema); no COPY, so bulk
   inserts with array binding (slower). Start with one small template end to end. Test database:
   Oracle Database 23ai Free in Podman.
+  Go structure (discussed 2026-12-02): pgdemo stays one program with `package main` in the root
+  (decided by Robert). When a second program shares code with it (e.g. orademo), switch to
+  `cmd/pgdemo`, `cmd/orademo` and shared packages under `internal/` (generators, templates,
+  nibbler), as O2P does with its three programs.
 
 ## Releases
 
