@@ -1,6 +1,6 @@
 # PostgreSQL Demo Schema Builder (Go + Fyne)
 
-A crossplatform Desktop app that creates a demo schema in a PostgreSQL database.
+Desktop app that creates a demo schema in a PostgreSQL database.
 
 ## Choices in the app
 
@@ -229,7 +229,7 @@ Example for cron (Linux, Mac), every working day at 06:00 a fresh `nibble_secure
 
 ## Requirements (macOS)
 
-1. Go 1.22 or newer: https://go.dev/dl
+1. Go 1.26 or newer (as in `go.mod`): https://go.dev/dl. An older Go downloads 1.26 by itself when `GOTOOLCHAIN` is `auto` (the default).
 2. Xcode command line tools (Fyne needs a C compiler): `xcode-select --install`
 
 ## Build and run
@@ -241,6 +241,13 @@ go run .
 ```
 
 The first build takes a few minutes because Fyne compiles C code.
+
+Or install it straight from GitHub (the same requirements: Go and a C compiler); the program
+lands in `$(go env GOPATH)/bin` as `pgdemo`:
+
+```bash
+go install github.com/pgvillage-tools/pgdemo@latest
+```
 
 To build a standalone app:
 

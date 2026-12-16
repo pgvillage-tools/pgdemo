@@ -13,7 +13,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"pgdemo/internal/nibbler"
+	"github.com/pgvillage-tools/pgdemo/internal/nibbler"
 )
 
 // mainMenu: only Help → About (as in QNibbler and pgTestBuilder). On macOS it is

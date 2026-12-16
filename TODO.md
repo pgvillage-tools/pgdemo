@@ -1,6 +1,6 @@
 # TODO – pgdemo
 
-Status of 2026-12-02. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
+Status of 2026-12-16. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
 
 ## Open
 
@@ -49,6 +49,17 @@ None.
   ContainSubstring, BeEmpty, HaveOccurred, Succeed, BeNumerically, DeferCleanup, GinkgoT):
   80 of 80 pass, wrong expectations are reported. Tested by Robert 2026-12-02 with the real
   Ginkgo (`ginkgo -v`): "Test Suite Passed" (1 suite, 3.0 s).
+- **Module path and Go version** (2026-12-16; GitHub issue, as for pgTestBuilder and the other
+  pgvillage-tools repos): `go.mod` `module pgdemo` -> `module github.com/pgvillage-tools/pgdemo`,
+  `go 1.25.0` -> `go 1.26.0`; the one import that used the module name (`ui_about.go`:
+  `internal/nibbler`) changed with it. README: "Go 1.26 or newer" and
+  `go install github.com/pgvillage-tools/pgdemo@latest`. The program name stays `pgdemo`; the
+  package script and fyne-cross (`GOTOOLCHAIN=auto`) are unaffected.
+  Checked in the sandbox under the new module path: builds, the internal import resolves, 80 of
+  80 specs pass (with Go 1.24 there: the go 1.26 line itself is checked on the Mac).
+  Tested by Robert 2026-12-16 on the Mac: `ginkgo -v` 80 of 80 specs passed under the new
+  module path (suite 14.6 s: the first build after the change). Still once: `bash
+  build/package.sh` (at the latest at the next freeze).
   For the other projects: a type or function in package main with the same name as a Ginkgo or
   Gomega export clashes with the dot imports (e.g. Reporter, Label, Entry, Report).
   Tested in the sandbox: all 19 templates give the same data as before apart from the new
