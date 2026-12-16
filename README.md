@@ -1,6 +1,6 @@
 # PostgreSQL Demo Schema Builder (Go + Fyne)
 
-Desktop app that creates a demo schema in a PostgreSQL database.
+A crossplatform Desktop app that creates a demo schema in a PostgreSQL database.
 
 ## Choices in the app
 
