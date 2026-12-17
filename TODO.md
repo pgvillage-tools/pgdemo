@@ -1,13 +1,55 @@
 # TODO – pgdemo
 
-Status of 2026-12-16. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
+Status of 2026-12-17. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on the stick).
 
 ## Open
 
 None.
 
-**Next release: pgdemo 1.0.5** (`build/VERSION` is 1.0.5, work started 2026-11-26;
-1.0.4 is released in `releases/pgdemo/1.0.4/`). In it so far:
+**Next release: pgdemo 1.0.6** (`build/VERSION` is 1.0.6, work started 2026-12-17;
+1.0.5 is released in `releases/pgdemo/1.0.5/`). In it so far:
+- **New template "Partitioning"** (designed with Robert 2026-12-17; build waits for Robert's
+  go-ahead). The first of a series of demo schemas that each show one PostgreSQL capability
+  (later e.g. JSON, foreign data wrappers, GIS), for product demos that show people why to
+  use PostgreSQL. A teaching demo: each set makes one idea easy to see, not the best possible
+  partitioning. NL only.
+  - **Sets = one schema per set**, so the demo query never changes, only `SET search_path`
+    ("no cheating"). One name entered (e.g. `part`) gives `part_plain`, `part_range`,
+    `part_list`, `part_hash`, `part_sub` and the "real world" set `part_rw_range`. All sets are
+    always created, with the same number of rows; "Drop existing schema" drops all six.
+  - **Two tables per set, the same columns everywhere** (also in `part_plain`):
+    `orders` (id, order_number, order_date, status, customer_id, customer_name, customer_city,
+    sales_channel, total_amount = sum of its lines) and `order_lines` (id, order_id,
+    order_date, line_no, product_group, product_code, product_name, quantity, unit_price,
+    discount_pct, amount). One product level (`product_group`).
+  - **Only `order_lines` is partitioned in the basic sets** (biggest table, biggest impact):
+    range = RANGE on `order_date` per month 2024-2026 (36); list = LIST on `product_group`
+    (5 groups each own partition + DEFAULT for the rest); hash = HASH on `order_id` (8);
+    sub = RANGE per year -> HASH on `order_id` (3 x 4). The primary key of `order_lines`
+    includes its partition key; FK `order_lines.order_id` -> `orders.id`; index on
+    `order_lines (order_id)` in every set.
+  - **Real world set `part_rw_range`:** `orders` and `order_lines` both RANGE per month; the FK
+    is `(order_id, order_date)` -> `orders (id, order_date)`; shows partition-wise joins and
+    dropping a month of orders and lines at once.
+  - **The same data in every set** (same seed: same ids, dates, names, amounts); about 10
+    orders and 50 lines per unit of size per set; Robert will go big with a custom size.
+  - **In every schema:** `COMMENT ON SCHEMA` explaining the set; view `data_fingerprint` (row
+    counts and an md5 of the data, to prove the sets hold the same data); view `partitions`
+    (partitions with bounds and row counts); demo views `demo_01_one_order`,
+    `demo_02_one_month`, `demo_03_one_group`, `demo_04_revenue_per_month`,
+    `demo_05_one_order_with_date`, each with a COMMENT on what to look for in EXPLAIN. More
+    views maybe later.
+  - Loading: COPY FREEZE per leaf partition (pgdemo routes the rows itself, also the hash
+    partitions, with PostgreSQL's own hash; checked in the sandbox on PostgreSQL 16:
+    identity on a partitioned table and COPY FREEZE into a partition both work).
+    Command-line name `partitioning`. README: a short demo section.
+
+**Released: pgdemo 1.0.5** (frozen 2026-12-17, `releases/pgdemo/1.0.5/`, see
+`RELEASE-1.0.5.md`). Packages built by Robert on 2026-12-17 (the first `build/package.sh` run
+under the new module path and Go 1.26: works) and in the release folder with checksums (all
+OK). Checked: the Linux package has no macOS file attributes; Info.plist and FIRST_START.txt
+say 1.0.5; all three programs contain the new module path and the version 1.0.5 as a value of
+their own. The source archive now also has the six `_test.go` files. Contents of 1.0.5:
 - **`employee_code` in every employees table** (built 2026-12-01; Robert's request): HR,
   Nibble (and so Nibble secure, history, enterprise and their BE / DE / UK versions) and Nibble
   mini; 15 templates. An HR code in the format AAA-NNNN-A-NN (e.g. `ADY-0977-C-90`), generated
@@ -58,8 +100,8 @@ None.
   Checked in the sandbox under the new module path: builds, the internal import resolves, 80 of
   80 specs pass (with Go 1.24 there: the go 1.26 line itself is checked on the Mac).
   Tested by Robert 2026-12-16 on the Mac: `ginkgo -v` 80 of 80 specs passed under the new
-  module path (suite 14.6 s: the first build after the change). Still once: `bash
-  build/package.sh` (at the latest at the next freeze).
+  module path (suite 14.6 s: the first build after the change). `bash build/package.sh`
+  run by Robert at the freeze on 2026-12-17: works.
   For the other projects: a type or function in package main with the same name as a Ginkgo or
   Gomega export clashes with the dot imports (e.g. Reporter, Label, Entry, Report).
   Tested in the sandbox: all 19 templates give the same data as before apart from the new
@@ -223,6 +265,9 @@ Contents of 1.0.2:
 
 ## Done and tested
 
+- **Release pgdemo 1.0.5** (2026-12-17): `employee_code`, the Ginkgo suite (80 specs), module
+  path `github.com/pgvillage-tools/pgdemo` and Go 1.26; sources (with tests), packages and
+  checksums in `releases/pgdemo/1.0.5/`.
 - **Release pgdemo 1.0.4** (2026-11-26): templates PostGIS municipality and Nibble mini, the
   About window, README "Sizes and row counts"; sources, packages and checksums in
   `releases/pgdemo/1.0.4/`.
