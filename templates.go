@@ -18,6 +18,41 @@ type Table struct {
 	Cols    []string                  // column order used by Row
 	Rows    func(n int) int           // number of rows for base size n
 	Row     func(g *Gen, k int) []any // values for row k (1-based)
+
+	// Partitioned table: PartitionBy is the PARTITION BY clause, e.g.
+	// "RANGE (order_date)"; Partitions are created after the table, and the
+	// data is loaded into every leaf partition directly (COPY FREEZE is not
+	// allowed on the partitioned table itself), with the rows of its Fill.
+	PartitionBy string
+	Partitions  []Partition
+}
+
+// Partition is one partition of a partitioned table. With PartitionBy and Subs
+// it is partitioned itself (sub-partitioning); otherwise it is a leaf and Fill
+// gives exactly its rows (the rows of all leaves together are Rows(n)).
+type Partition struct {
+	Name        string // table name of the partition, in the schema of its table
+	Bound       string // FOR VALUES ... or DEFAULT
+	PartitionBy string
+	Subs        []Partition
+	Fill        func(g *Gen, n int, yield func(row []any) bool)
+}
+
+// Leaves returns the leaf partitions in creation order.
+func (t Table) Leaves() []Partition {
+	var out []Partition
+	var walk func(ps []Partition)
+	walk = func(ps []Partition) {
+		for _, p := range ps {
+			if len(p.Subs) > 0 {
+				walk(p.Subs)
+			} else {
+				out = append(out, p)
+			}
+		}
+	}
+	walk(t.Partitions)
+	return out
 }
 
 type Template struct {
@@ -30,6 +65,11 @@ type Template struct {
 	Locale      string   // country of the personal values ("" = NL), see locale.go
 	Renames     []Rename // column renames at the end (local column names)
 	Extensions  []string // extensions the database must have, e.g. "postgis" (checked before anything is made)
+	Comments    []string // COMMENT ON ... statements, always run (also without the example views)
+
+	// Values gives size-dependent values for the SQL of the template, e.g. an
+	// order id that exists at every size: "{name}" is replaced by its value.
+	Values func(n int) map[string]string
 }
 
 // schemaRef is the placeholder for a table's schema: {s} or {s_<suffix>}.
@@ -61,7 +101,7 @@ func uidxs(schema, table string, cols ...string) string {
 }
 
 var Templates = func() []*Template {
-	ts := []*Template{webshop(), hr(), library(), school(), nibble(), nibbleMini(), nibbleSecure(), nibbleSecureHistory(), nibbleEnterprise(), postgisMunicipality()}
+	ts := []*Template{webshop(), hr(), library(), school(), nibble(), nibbleMini(), nibbleSecure(), nibbleSecureHistory(), nibbleEnterprise(), postgisMunicipality(), partitioning()}
 	for _, mk := range []func() *Template{nibbleSecure, nibbleSecureHistory, nibbleEnterprise} {
 		for _, loc := range templateLocales {
 			ts = append(ts, localized(mk(), loc))

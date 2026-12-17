@@ -34,8 +34,8 @@ func totalRows(t *Template, size int) int {
 }
 
 var _ = Describe("Templates", func() {
-	It("has 19 templates with unique command-line names", func() {
-		Expect(Templates).To(HaveLen(19))
+	It("has 20 templates with unique command-line names", func() {
+		Expect(Templates).To(HaveLen(20))
 		seen := map[string]bool{}
 		for _, t := range Templates {
 			key := templateKey(t.Name)
@@ -93,6 +93,7 @@ var _ = Describe("Templates", func() {
 		Entry(nil, "Nibble secure history", 60_818),
 		Entry(nil, "Nibble enterprise", 142_415),
 		Entry(nil, "PostGIS municipality", 7_136),
+		Entry(nil, "Partitioning", 360_000),
 	)
 
 	It("gives the country versions the same row counts as the Dutch template", func() {

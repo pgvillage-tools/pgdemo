@@ -100,6 +100,10 @@ Desktop app that creates a demo schema in a PostgreSQL database.
       uses the schema it is installed in. If it is missing, nothing is created and the message
       says what to do: a superuser runs `CREATE EXTENSION postgis;` in that database, or the
       server first needs the PostGIS package. NL only. Code: `postgis.go`.
+  - Partitioning: a demo of table partitioning. The same orders and order lines in **six
+    schemas** ("sets"), not partitioned and partitioned in different ways, so the same query
+    can be compared with only `SET search_path` changed. See "Partitioning demo" below.
+    Code: `partitioning.go`.
   - Nibble secure BE / DE / UK, Nibble secure history BE / DE / UK and Nibble enterprise BE / DE / UK: the same tables, keys and rows
     as the Dutch templates, with the personal data of another country and **local column names**
     for the personal data columns (table names stay English). Code: `locale.go`.
@@ -136,7 +140,8 @@ Desktop app that creates a demo schema in a PostgreSQL database.
 
 Everything runs in one transaction. If there's an error or you click Cancel, nothing is left behind.
 Data is loaded with `COPY`, which is fast. Foreign keys and indexes are added after the load.
-Data is written with `COPY ... WITH (FREEZE)` (text format): every table is created in the same
+Data is written with `COPY ... WITH (FREEZE)` (text format; a partitioned table is loaded
+partition by partition, as FREEZE is not allowed on the partitioned table itself): every table is created in the same
 transaction that fills it, so PostgreSQL can store the rows already frozen. No VACUUM pass is
 needed afterwards, and the first queries on the new data (for example a pgTestBuilder selection)
 are not slowed down by PostgreSQL doing that work on the fly. Every table is analyzed before the
@@ -166,6 +171,7 @@ Total rows over all tables:
 | Nibble secure history | 6,825 | 60,818 | 603,295 | 6,028,045 | 60,275,545 | 602,750,545 | 60.3 |
 | Nibble enterprise | 19,543 | 142,415 | 1,418,102 | 14,174,972 | 141,743,672 | 1,417,430,672 | 141.7 |
 | PostGIS municipality | 1,691 | 7,136 | 71,036 | 710,036 | 7,100,036 | 71,000,036 | 7.1 |
+| Partitioning (6 schemas) | 36,000 | 360,000 | 3,600,000 | 36,000,000 | 360,000,000 | 3,600,000,000 | 360 |
 
 - From Large upwards the total is almost exactly size × rows per unit. At Small it is a little
   higher, because some tables have a minimum (e.g. at least 30 employees) and the lookup tables
@@ -173,6 +179,75 @@ Total rows over all tables:
 - The country versions (BE, DE, UK) have exactly the same counts as the Dutch templates.
 - To aim at a total: size ≈ wanted rows ÷ rows per unit (e.g. Nibble secure with about
   10 million rows: size 10,000,000 ÷ 52.1 ≈ 192,000).
+- Partitioning: every one of the six schemas gets 10 orders and 50 order lines per unit (60),
+  so size 1,000,000 gives 10 million orders and 50 million lines in each schema.
+
+## Partitioning demo
+
+The template **Partitioning** shows what partitioning does, and why you would use it. You
+enter one name (e.g. `part`) and get six schemas, the **sets**. Every set has the same two
+tables with the same columns and **exactly the same rows** (the same seed: the same ids,
+dates, names and amounts); only the way they are stored differs:
+
+| Schema | `orders` | `order_lines` |
+|---|---|---|
+| `part_plain` | not partitioned | not partitioned: the baseline |
+| `part_range` | not partitioned | **RANGE** on `order_date`, one partition per month, 2024–2026 (36) |
+| `part_list` | not partitioned | **LIST** on `product_group`: Electronics, Books, Garden, Kitchen and Toys each their own partition, the rarer groups (Sports, Office, Beauty) in the **DEFAULT** partition |
+| `part_hash` | not partitioned | **HASH** on `order_id`, 8 partitions |
+| `part_sub` | not partitioned | **RANGE** per year, each year **HASH** on `order_id` (3 × 4): sub-partitioning |
+| `part_rw_range` | **RANGE** per month | **RANGE** per month: the "real world" set, both tables partitioned |
+
+- `orders`: id, order_number, order_date, status, customer_id, customer_name, customer_city,
+  sales_channel, total_amount (the sum of its lines). `order_lines`: id (order id × 10 + line
+  number), order_id, order_date, line_no, product_group, product_code, product_name, quantity,
+  unit_price, discount_pct, amount.
+- Orders are numbered in date order, from 2024-01-01 to 2026-12-31; 1 to 9 lines per order.
+- The primary key of a partitioned `order_lines` includes its partition key, e.g.
+  `(id, order_date)`. In the basic sets `order_lines.order_id` refers to `orders.id`; in
+  `part_rw_range` the foreign key is `(order_id, order_date)` → `orders (id, order_date)`.
+  Every set has an index on `order_lines (order_id)`.
+- Each schema has a comment (`\dn+` in psql) that says what the set is.
+
+**Running the demo.** The query never changes, only the search path, so nobody can say the
+query was tuned for one set:
+
+```sql
+SET search_path TO part_plain;
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_02_one_month;
+SET search_path TO part_range;
+EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM demo_02_one_month;
+```
+
+Every schema has the same views (`\sv demo_02_one_month` shows the SQL, `\dv+` the comments
+with what to look for):
+
+| View | Query | What it shows |
+|---|---|---|
+| `data_fingerprint` | row counts, totals and a fingerprint of all rows | proof that every set holds the same data |
+| `partitions` | the partitions with bounds, estimated rows and size | how the set is stored (empty in `part_plain`) |
+| `demo_01_one_order` | one order with its lines, by order id | without the partition key every partition is visited (range, list, rw_range); hash on `order_id` reads 1 partition |
+| `demo_02_one_month` | revenue per product group in March 2025 | RANGE pruning: 1 of 36 partitions (range, rw_range), 4 of 12 (sub) |
+| `demo_03_one_group` | revenue per month of the group Garden | LIST pruning: 1 partition; `'Sports'` goes to the DEFAULT partition |
+| `demo_04_revenue_per_month` | revenue per month of all lines | no pruning possible; with `SET enable_partitionwise_aggregate = on` range aggregates per partition first |
+| `demo_05_revenue_single_month` | demo_04 for May 2024 only | RANGE pruning: 1 of 36 partitions (a `BETWEEN '2024-05-01' AND '2024-06-01'` would also read June: it includes 1 June) |
+| `demo_06_one_order_with_date` | the order of demo_01, now with its date | with the partition key the pruning comes back (range, sub, rw_range: 1 partition) |
+
+The demo order is the middle order of the chosen size (order 5,000 at Medium), so it exists at
+every size. The effect grows with the data: use a custom size (e.g. 1,000,000) for a demo that
+impresses; `data_fingerprint` reads every row, so it takes a while on a big set.
+
+Maintenance, for example in `part_range` and `part_list`:
+
+```sql
+ALTER TABLE part_range.order_lines DETACH PARTITION part_range.order_lines_2024_01;  -- a month out, at once
+DROP TABLE part_range.order_lines_2024_01;                                            -- instead of a huge DELETE
+CREATE TABLE part_list.order_lines_sports PARTITION OF part_list.order_lines FOR VALUES IN ('Sports');
+-- fails: the DEFAULT partition still has Sports rows (move them out first)
+```
+
+Everything is NL only. Code: `partitioning.go`. Rows are routed to the hash partitions with
+PostgreSQL's own hash function, so pgdemo can load every partition directly.
 
 ## Command line
 
@@ -259,7 +334,7 @@ fyne package --name "PG Demo"   # creates PG Demo.app
 ## Tests
 
 The tests use [Ginkgo](https://onsi.github.io/ginkgo/) with the Gomega matchers (in `go.mod`).
-80 specs; they need no database and run in about a second:
+91 specs; they need no database and run in about a second:
 
 ```bash
 go test ./...          # all specs
@@ -270,10 +345,11 @@ ginkgo -v              # the same, with one line per spec (go install github.com
 |---|---|
 | `pgdemo_suite_test.go` | the suite: hooks Ginkgo into `go test` |
 | `generators_test.go` | `EmployeeCode` (format, the same per employee, unique), BSN (11-check, unique), IBAN for NL / BE / DE / UK (mod-97, prefix, length) |
-| `templates_test.go` | 19 templates with unique command-line names; lookup by name; every table's DDL columns match its values; `employee_code` in every employees table; the row counts of "Sizes and row counts" at Medium; country versions with the same counts; the same data for the same seed |
+| `templates_test.go` | 20 templates with unique command-line names; lookup by name; every table's DDL columns match its values; `employee_code` in every employees table; the row counts of "Sizes and row counts" at Medium; country versions with the same counts; the same data for the same seed |
 | `cli_test.go` | the command line with a fake database: window or command line, `templates`, `--size`, wrong arguments (exit code 2), `--preview` (also the PostGIS note), options and password passed on, output without the password, PGHOST etc., the password file (missing, not private, no line), connection error, existing schema, failure, interrupt, missing PostGIS |
 | `postgis_test.go` | PostGIS municipality at sizes 100 and 1,000: valid geometry inside the municipality, every address in its building, every building in its parcel and district, a GiST index per geometry column; the PostGIS check with a fake transaction (installed in another schema, available but not installed, not on the server, too old, no extension needed) |
 | `mini_test.go` | Nibble mini: 11 tables, every foreign key value exists, ~20% of the orders to another customer's address, shipments and invoices to the right address, `created_by` without a foreign key |
+| `partitioning_test.go` | Partitioning: six schemas from one name, 360 rows per unit, exactly the same rows in every set, every row in the partition its bounds say, the hash routing the same as PostgreSQL's, order totals = their lines, the demo order exists at every size, the partition DDL and views |
 
 ## Files
 
@@ -296,6 +372,7 @@ ginkgo -v              # the same, with one line per spec (go install github.com
 | `nibble_history.go` | Nibble secure history: Nibble secure plus `his_` tables |
 | `nibble_enterprise.go` | Nibble enterprise: core + HR + fleet, three schemas |
 | `postgis.go`   | PostGIS municipality: geometry in EPSG:28992 (needs PostGIS 3) |
+| `partitioning.go` | Partitioning: the same orders in six schemas, partitioned in different ways |
 | `locale.go`    | Country versions (BE, DE, UK): values, IDs, column renames |
 | `version.go`   | Version (set by the package script) and the app icon (`Icon.png`) |
 | `build/package.sh` | Builds the distribution packages (see below) |
@@ -331,5 +408,7 @@ Add a function in `templates.go` that returns a `*Template`, the same way `websh
 and add it to the `Templates` list. Parent tables must come before child tables.
 For more than one schema, list the suffixes in `Template.Schemas` (e.g. `"hr"`), set
 `Table.Schema` to the suffix, and use `{s_hr}` next to `{s}` in SQL (see `fks` and `idxs`).
+For a partitioned table set `Table.PartitionBy` and `Table.Partitions`; every leaf partition
+has a `Fill` that gives exactly its rows (see `partitioning.go`).
 
 The app saves the connection settings, but never the password.

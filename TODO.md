@@ -6,10 +6,20 @@ Status of 2026-12-17. pgTestBuilder has its own TODO (`pgTestBuilder/TODO.md` on
 
 None.
 
-**Next release: pgdemo 1.0.6** (`build/VERSION` is 1.0.6, work started 2026-12-17;
-1.0.5 is released in `releases/pgdemo/1.0.5/`). In it so far:
-- **New template "Partitioning"** (designed with Robert 2026-12-17; build waits for Robert's
-  go-ahead). The first of a series of demo schemas that each show one PostgreSQL capability
+**Next release: pgdemo 1.0.7** (`build/VERSION` is 1.0.7, started 2026-12-17; 1.0.6 is
+released in `releases/pgdemo/1.0.6/`). Nothing in it yet. Next: more demo schemas that each
+show one PostgreSQL capability (e.g. JSON, foreign data wrappers, GIS), designed with Robert
+first, as Partitioning was.
+
+**Released: pgdemo 1.0.6** (frozen 2026-12-17, `releases/pgdemo/1.0.6/`, see
+`RELEASE-1.0.6.md`). Packages built by Robert on 2026-12-17 and in the release folder with
+checksums (all OK). Checked: the Linux package has no macOS file attributes; Info.plist and
+FIRST_START.txt say 1.0.6 and the start text lists Partitioning; all three programs contain
+the version 1.0.6 as a value of their own and the Partitioning template (with
+demo_05_revenue_single_month); the README in the packages has "Partitioning demo".
+Contents of 1.0.6:
+- **New template "Partitioning"** (designed with Robert 2026-12-17; built 2026-12-17, see
+  "Built" below; to test by Robert). The first of a series of demo schemas that each show one PostgreSQL capability
   (later e.g. JSON, foreign data wrappers, GIS), for product demos that show people why to
   use PostgreSQL. A teaching demo: each set makes one idea easy to see, not the best possible
   partitioning. NL only.
@@ -37,12 +47,50 @@ None.
     counts and an md5 of the data, to prove the sets hold the same data); view `partitions`
     (partitions with bounds and row counts); demo views `demo_01_one_order`,
     `demo_02_one_month`, `demo_03_one_group`, `demo_04_revenue_per_month`,
-    `demo_05_one_order_with_date`, each with a COMMENT on what to look for in EXPLAIN. More
-    views maybe later.
+    `demo_05_revenue_single_month`, `demo_06_one_order_with_date`, each with a COMMENT on what
+    to look for in EXPLAIN. More views maybe later. (demo_05_revenue_single_month added
+    2026-12-17 on Robert's request: demo_04 for May 2024, `order_date >= '2024-05-01' AND
+    order_date < '2024-06-01'` (Robert's first version with BETWEEN also read June, as it
+    includes 1 June); the old demo_05 is now demo_06.)
   - Loading: COPY FREEZE per leaf partition (pgdemo routes the rows itself, also the hash
     partitions, with PostgreSQL's own hash; checked in the sandbox on PostgreSQL 16:
     identity on a partitioned table and COPY FREEZE into a partition both work).
     Command-line name `partitioning`. README: a short demo section.
+  - **Built** (2026-12-17): `partitioning.go` (template, PostgreSQL's hash in Go, the leaves),
+    `partitioning_test.go` (11 specs); in the engine: `Table.PartitionBy` / `Partitions` and
+    `Partition` (tree with sub-partitions; every leaf has a `Fill` with exactly its rows),
+    CREATE of the partitions after their table (`createStatements`, also in Preview SQL),
+    `copyFreeze` now takes the rows as an iterator and `Run` loads every leaf with its own
+    COPY FREEZE (and checks the leaves together have the table's row count),
+    `Template.Comments` (always run) and `Template.Values` (size-dependent values in SQL, here
+    the demo order), `Gen.seed`; the log shows a COMMENT as only what it comments on.
+    `templates_test.go`: 20 templates, Partitioning 360,000 rows at Medium. README: section
+    "Partitioning demo", row counts, tests, files; package start text lists Partitioning.
+    Every value is computed from (seed, order, line), so the leaves can be loaded in any order
+    with the same rows as the plain set; orders are numbered in date order (a month is a block
+    of order numbers); order k has 1-9 lines (ten orders always 50); line id = order x 10 + line.
+    The other templates are unchanged (the same data for the same seed).
+  - **Tested in the sandbox** (2026-12-17) with the real pgx (v5.7.5) and Ginkgo (v2.23.4)
+    from GitHub (the Go proxy is not reachable there) and PostgreSQL 16.15, the command line
+    built without the window (no Fyne there): 91 of 91 specs pass (a wrong expectation fails);
+    `pgdemo create --template partitioning` at Medium: six schemas in 4.4 s, 134 leaf
+    partitions, all foreign keys and indexes made; `data_fingerprint` the same in all six sets
+    (counts, totals, md5), order totals = their lines; the hash routing equal to PostgreSQL's
+    for order ids 1-50,000 (modulus 8 and 4) and a few large ids; EXPLAIN of the demo views
+    reads the partitions their comments say (e.g. demo_02: range 1 of 36, sub 4, others all;
+    demo_01: hash 1, sub 3, range 36, rw_range 36 + 36); the README maintenance examples
+    (DETACH, DROP, a Sports partition refused while the DEFAULT has Sports rows,
+    partition-wise aggregate) as described; size 30,000 (10.8 million rows): 64 s on the
+    2-core sandbox, list and hash generate 25-50% slower than plain (routing). Structure only
+    (`--no-data --no-views`) works; Windows and macOS compile (without the window).
+    Not compiled there: `ui.go`, `main.go`, `version.go` (Fyne; not changed).
+    Tested by Robert 2026-12-17 on the Mac: `ginkgo -v` 91 of 91 specs passed (0.35 s).
+    Tested by Robert 2026-12-17: built and run on the Mac, the schemas created on his database
+    and the demo views checked in DBeaver (e.g. demo_02: range reads only order_lines_2025_03,
+    cost 51 vs 1,428 in plain at Medium). Template finished (Robert, 2026-12-17).
+    Optional: a big run on the PostgreSQL 18 server (e.g. size 1,000,000: 60 million rows per
+    set, 360 million in all) for the timings in the presentation
+    (`Presentations/Partitioning_Nibble-v0.1.pptx`, made 2026-12-17).
 
 **Released: pgdemo 1.0.5** (frozen 2026-12-17, `releases/pgdemo/1.0.5/`, see
 `RELEASE-1.0.5.md`). Packages built by Robert on 2026-12-17 (the first `build/package.sh` run
@@ -265,6 +313,9 @@ Contents of 1.0.2:
 
 ## Done and tested
 
+- **Release pgdemo 1.0.6** (2026-12-17): template Partitioning (six sets with the same data,
+  six demo views), partitioned tables in the engine, 91 specs; sources, packages and
+  checksums in `releases/pgdemo/1.0.6/`.
 - **Release pgdemo 1.0.5** (2026-12-17): `employee_code`, the Ginkgo suite (80 specs), module
   path `github.com/pgvillage-tools/pgdemo` and Go 1.26; sources (with tests), packages and
   checksums in `releases/pgdemo/1.0.5/`.

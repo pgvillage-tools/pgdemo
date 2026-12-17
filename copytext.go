@@ -37,10 +37,10 @@ func (s CopyStats) String() string {
 		s.Total.Round(100*time.Millisecond), s.Generating.Round(100*time.Millisecond), s.Waiting.Round(100*time.Millisecond))
 }
 
-// copyFreeze loads count rows; row(k) gives row k (1-based), progress(n) is
-// called every 5,000 rows.
-func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []string, count int,
-	row func(k int) []any, progress func(n int)) (CopyStats, error) {
+// copyFreeze loads the rows that rows yields (in that order) and returns how
+// many there were; progress(n) is called every 5,000 rows.
+func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []string,
+	rows func(yield func([]any) bool), progress func(n int)) (int, CopyStats, error) {
 	start := time.Now()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -48,6 +48,7 @@ func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []str
 	chunks := make(chan []byte, 8)
 	genErr := make(chan error, 1)
 	var st CopyStats
+	var count int
 	go func() {
 		defer close(chunks)
 		buf := make([]byte, 0, copyChunk+4096)
@@ -64,18 +65,20 @@ func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []str
 			return true
 		}
 		t0 := time.Now()
-		for k := 1; k <= count; k++ {
+		var failed error
+		k := 0
+		rows(func(vals []any) bool {
+			k++
 			if k%5000 == 0 {
 				if ctx.Err() != nil {
-					genErr <- ctx.Err()
-					return
+					failed = ctx.Err()
+					return false
 				}
 				progress(k)
 			}
-			vals := row(k)
 			if len(vals) != len(cols) {
-				genErr <- fmt.Errorf("%s: row %d has %d values for %d columns", table, k, len(vals), len(cols))
-				return
+				failed = fmt.Errorf("%s: row %d has %d values for %d columns", table, k, len(vals), len(cols))
+				return false
 			}
 			for i, v := range vals {
 				if i > 0 {
@@ -83,19 +86,25 @@ func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []str
 				}
 				var err error
 				if buf, err = appendCopyText(buf, v); err != nil {
-					genErr <- fmt.Errorf("%s.%s: %w", table, cols[i], err)
-					return
+					failed = fmt.Errorf("%s.%s: %w", table, cols[i], err)
+					return false
 				}
 			}
 			buf = append(buf, '\n')
 			if len(buf) >= copyChunk {
 				gen += time.Since(t0)
 				if !send() {
-					genErr <- ctx.Err()
-					return
+					failed = ctx.Err()
+					return false
 				}
 				t0 = time.Now()
 			}
+			return true
+		})
+		count = k
+		if failed != nil {
+			genErr <- failed
+			return
 		}
 		gen += time.Since(t0)
 		if len(buf) > 0 && !send() {
@@ -117,7 +126,7 @@ func copyFreeze(ctx context.Context, tx pgx.Tx, schema, table string, cols []str
 		err = gerr
 	}
 	st.Total = time.Since(start)
-	return st, err
+	return count, st, err
 }
 
 // chunkReader feeds the generated chunks to COPY.

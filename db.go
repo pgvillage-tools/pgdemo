@@ -96,14 +96,44 @@ func (o Options) fill(sql string) string {
 		for _, s := range o.Template.Schemas {
 			sql = strings.ReplaceAll(sql, "{s_"+s+"}", identOf(o.SchemaName(s)))
 		}
+		if o.Template.Values != nil {
+			for k, v := range o.Template.Values(o.Size) {
+				sql = strings.ReplaceAll(sql, "{"+k+"}", v)
+			}
+		}
 	}
 	return strings.ReplaceAll(sql, "{s}", o.schemaIdent())
 }
 
-func (o Options) createStatements() []string {
-	out := make([]string, 0, len(o.Template.Tables))
+// createStmt is one CREATE TABLE, with the name for the log.
+type createStmt struct {
+	sql, label string
+}
+
+// createStatements: every table, and for a partitioned table its partitions
+// (and their sub-partitions) right after it.
+func (o Options) createStatements() []createStmt {
+	out := make([]createStmt, 0, len(o.Template.Tables))
 	for _, t := range o.Template.Tables {
-		out = append(out, o.fill(fmt.Sprintf("CREATE TABLE %s.%s (\n    %s\n)", schemaRef(t.Schema), t.Name, t.DDL)))
+		ddl := fmt.Sprintf("CREATE TABLE %s.%s (\n    %s\n)", schemaRef(t.Schema), t.Name, t.DDL)
+		label := "table " + o.tableName(t)
+		if t.PartitionBy != "" {
+			ddl += " PARTITION BY " + t.PartitionBy
+			label = "partitioned table " + o.tableName(t)
+		}
+		out = append(out, createStmt{o.fill(ddl), label})
+		var parts func(parent string, ps []Partition)
+		parts = func(parent string, ps []Partition) {
+			for _, p := range ps {
+				s := fmt.Sprintf("CREATE TABLE %s.%s PARTITION OF %s.%s %s", schemaRef(t.Schema), p.Name, schemaRef(t.Schema), parent, p.Bound)
+				if p.PartitionBy != "" {
+					s += " PARTITION BY " + p.PartitionBy
+				}
+				out = append(out, createStmt{o.fill(s), "partition " + o.tableName(Table{Name: p.Name, Schema: t.Schema})})
+				parts(p.Name, p.Subs)
+			}
+		}
+		parts(t.Name, t.Partitions)
 	}
 	return out
 }
@@ -111,6 +141,9 @@ func (o Options) createStatements() []string {
 // postStatements run after the data load (faster than loading into constrained tables).
 func (o Options) postStatements() []string {
 	var out []string
+	for _, s := range o.Template.Comments {
+		out = append(out, o.fill(s))
+	}
 	for _, t := range o.Template.Tables {
 		if o.ForeignKeys {
 			for _, s := range t.FKs {
@@ -158,7 +191,7 @@ func PreviewSQL(o Options) string {
 		fmt.Fprintf(&b, "CREATE SCHEMA %s;\n\n", identOf(name))
 	}
 	for _, s := range o.createStatements() {
-		b.WriteString(s + ";\n\n")
+		b.WriteString(s.sql + ";\n\n")
 	}
 	if o.Data {
 		fmt.Fprintf(&b, "-- (data is loaded here with COPY: %s)\n\n",
@@ -188,6 +221,17 @@ func (o Options) tableName(t Table) string {
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(s, "\n")
 	return s
+}
+
+// logLine is how a statement appears in the log: its first line, and for a
+// COMMENT only what it comments on (not the whole text).
+func logLine(sql string) string {
+	if strings.HasPrefix(sql, "COMMENT ON ") {
+		if what, _, ok := strings.Cut(sql, " IS "); ok {
+			return what
+		}
+	}
+	return firstLine(sql)
 }
 
 // Run creates the demo schema. Everything happens in one transaction:
@@ -271,11 +315,11 @@ func Run(ctx context.Context, o Options, r RunReporter) error {
 		step("Created schema " + name)
 	}
 
-	for i, sql := range creates {
-		if err := run(sql); err != nil {
+	for _, c := range creates {
+		if err := run(c.sql); err != nil {
 			return err
 		}
-		step("Created table " + o.tableName(tables[i]))
+		step("Created " + c.label)
 	}
 
 	if o.Data {
@@ -284,16 +328,48 @@ func Run(ctx context.Context, o Options, r RunReporter) error {
 		for _, tb := range tables {
 			count := tb.Rows(o.Size)
 			base := done
-			st, err := copyFreeze(ctx, t, o.SchemaName(tb.Schema), tb.Name, tb.Cols, count,
-				func(k int) []any { return tb.Row(g, k) },
-				func(n int) {
-					r.Progress((float64(base)+float64(n)/float64(count))/float64(total),
-						fmt.Sprintf("%s: %d / %d rows", o.tableName(tb), n, count))
-				})
+			progress := func(n int) {
+				r.Progress((float64(base)+float64(n)/float64(count))/float64(total),
+					fmt.Sprintf("%s: %d / %d rows", o.tableName(tb), n, count))
+			}
+			schema := o.SchemaName(tb.Schema)
+			var st CopyStats
+			var err error
+			note := ""
+			if len(tb.Partitions) == 0 {
+				_, st, err = copyFreeze(ctx, t, schema, tb.Name, tb.Cols, func(yield func([]any) bool) {
+					for k := 1; k <= count; k++ {
+						if !yield(tb.Row(g, k)) {
+							return
+						}
+					}
+				}, progress)
+			} else {
+				// One COPY FREEZE per leaf partition: the template gives the rows
+				// of every leaf, which PostgreSQL checks against its bounds.
+				leaves := tb.Leaves()
+				written := 0
+				for _, lf := range leaves {
+					from := written
+					n, ls, lerr := copyFreeze(ctx, t, schema, lf.Name, tb.Cols, func(yield func([]any) bool) {
+						lf.Fill(g, o.Size, yield)
+					}, func(n int) { progress(from + n) })
+					written += n
+					st.Total, st.Generating, st.Waiting = st.Total+ls.Total, st.Generating+ls.Generating, st.Waiting+ls.Waiting
+					if lerr != nil {
+						err = fmt.Errorf("partition %s: %w", lf.Name, lerr)
+						break
+					}
+				}
+				if err == nil && written != count {
+					err = fmt.Errorf("the partitions got %d rows, expected %d", written, count)
+				}
+				note = fmt.Sprintf(" (%d partitions)", len(leaves))
+			}
 			if err != nil {
 				return fmt.Errorf("loading %s: %w", o.tableName(tb), err)
 			}
-			step(fmt.Sprintf("Inserted %d rows into %s in %s", count, o.tableName(tb), st))
+			step(fmt.Sprintf("Inserted %d rows into %s%s in %s", count, o.tableName(tb), note, st))
 		}
 	}
 
@@ -301,7 +377,7 @@ func Run(ctx context.Context, o Options, r RunReporter) error {
 		if err := run(sql); err != nil {
 			return err
 		}
-		step(firstLine(sql))
+		step(logLine(sql))
 	}
 	for _, sql := range renames {
 		if err := run(sql); err != nil {

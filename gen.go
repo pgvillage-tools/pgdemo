@@ -13,12 +13,13 @@ import (
 type Gen struct {
 	N      int    // base size chosen by the user
 	loc    string // country of the personal values: "" (NL), "BE", "DE", "UK"; see locale.go
+	seed   uint64 // the seed itself, for templates that compute every row from (seed, row) (partitioning.go)
 	r      *rand.Rand
 	prices []float64
 }
 
 func NewGen(n int, seed uint64) *Gen {
-	return &Gen{N: n, r: rand.New(rand.NewPCG(seed, seed^0x9E3779B97F4A7C15))}
+	return &Gen{N: n, seed: seed, r: rand.New(rand.NewPCG(seed, seed^0x9E3779B97F4A7C15))}
 }
 
 func (g *Gen) Int(lo, hi int) int        { return lo + g.r.IntN(hi-lo+1) }
